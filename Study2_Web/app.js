@@ -60,6 +60,8 @@ fit();
 // back, adds the back button.
 let screenId = 0;
 function clear() {
+  // a video shown full screen sits outside the stage
+  document.querySelectorAll('body > .video-box').forEach(b => b.remove());
   stage.querySelectorAll('video').forEach(v => v.pause());
   stage.innerHTML = '';
   stage.style.pointerEvents = '';
@@ -832,6 +834,21 @@ class ThoughtBubble {
 }
 
 // Belief scale (as rating_scale in the Study 1 PsychoPy version)
+// The scale is coloured in clear steps (no smooth gradient), so children can
+// see where "kind of" ends and "really" begins: from the middle to CFG.REALLY
+// a light tint of the animal's colour, from there to the end the full colour.
+function tint(hex, share) {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return `rgb(${c.map(v => Math.round(255 - share * (255 - v))).join(', ')})`;
+}
+function scaleBackground(left, right) {
+  const [l, r] = [CFG.ANIMAL_COLORS[left], CFG.ANIMAL_COLORS[right]];
+  const [lt, rt] = [tint(l, 0.35), tint(r, 0.35)];
+  const s = 50 - 50 * CFG.REALLY;  // % from each end where "really" stops
+  return `linear-gradient(to right, ${l} 0%, ${l} ${s}%, ${lt} ${s}%, ${lt} 50%, ` +
+         `${rt} 50%, ${rt} ${100 - s}%, ${r} ${100 - s}%, ${r} 100%)`;
+}
+
 async function ratingScale(left, right, header, buttonText,
                            {first = null, binary = false, question = null, say = null,
                             thought = null, check = null, follow = false,
@@ -839,13 +856,12 @@ async function ratingScale(left, right, header, buttonText,
   clear();
   helpIcon();
   const taskW = Math.min(1100 * PX, 0.92 * 2 * HALF_W);
-  const halfLen = 1.05 * taskW / 2;
+  const halfLen = 0.93 * HALF_W;  // the bar: 93% of the screen width
   const barH = 40 * PX, imgSize = 0.16;
   const yHead = 0.44, yQuestion = 0.35, yAnimal = 0.14, yName = 0.035, y = -0.07, yButton = -0.25;
   const animalX = taskW / 2 - imgSize / 2;
 
   expText(header, 0, yHead, {size: 16 * PX, width: 2 * HALF_W * 0.8});
-  expText(info.participant, HALF_W - 16 * PX, 0.5 - 18 * PX, {size: 12 * PX, anchor: 'right'});
   const q = text(question === null ? TXT.question : question, 0, yQuestion,
                  {size: 42 * PX, bold: true, width: 2 * HALF_W * 0.9});
   const bubble = thought || follow ? new ThoughtBubble(left, right) : null;
@@ -859,14 +875,20 @@ async function ratingScale(left, right, header, buttonText,
   Object.assign(bar.style, {
     width: `${U(2 * halfLen)}px`, height: `${U(barH)}px`, border: '2px solid #555555',
     borderRadius: '12px',
-    background: `linear-gradient(to right, ${CFG.ANIMAL_COLORS[left]}, #ffffff 50%, ` +
-                `${CFG.ANIMAL_COLORS[right]})`});
+    background: scaleBackground(left, right)});
   place(bar, 0, y);
+  // white lines where "kind of" turns into "really", a dark line in the middle
+  [[-CFG.REALLY, 6, '#ffffff'], [CFG.REALLY, 6, '#ffffff'], [0, 3, '#555555']].forEach(([p, w, c]) => {
+    const line = add('div', '', bar);
+    Object.assign(line.style, {position: 'absolute', top: 0, bottom: 0, width: `${w}px`,
+                               left: `calc(${50 + 50 * p}% - ${w / 2}px)`, background: c});
+  });
   scaleParts.push(bar);
   let veil = null;
   let firstLabel = null;
   if (first !== null) {  // label under the first answer (no line there); gone once moved
-    firstLabel = text(TXT.first_answer, first * halfLen, y - (first === 0 ? 95 : 40) * PX,
+    const edge = HALF_W - 80 * PX;  // keep the label on the screen at the ends
+    firstLabel = text(TXT.first_answer, Math.max(-edge, Math.min(edge, first * halfLen)), y - (first === 0 ? 95 : 40) * PX,
                       {size: 14 * PX, color: '#777777'});
   }
   const middleMark = text('?', 0, y - 58 * PX, {size: 36 * PX, color: CFG.EXP_COLOR, bold: true});
@@ -1043,8 +1065,25 @@ async function playVideo(name) {
   const cont = button(TXT.continue, 0.11, yBelow);
   replay.style.display = cont.style.display = 'none';
   let plays = 0, missing = false, playing = false;
+  // While the video plays it fills the whole screen (outside the scaled
+  // stage), with black around it: the 16:9 picture is not cropped, so all
+  // boxes stay visible. Afterwards it goes back above the buttons.
+  const toFull = () => {
+    box.classList.add('full');
+    document.body.appendChild(box);
+  };
+  const toStage = () => {
+    if (!box.classList.contains('full')) return;
+    box.classList.remove('full');
+    stage.appendChild(box);
+    // repaint the stage, so no trace of the full-screen picture stays at its edges
+    stage.style.transform = 'none';
+    void stage.offsetWidth;
+    fit();
+  };
 
   const ended = () => {
+    toStage();
     playing = false;
     replay.style.display = cont.style.display = '';
   };
@@ -1056,12 +1095,14 @@ async function playVideo(name) {
     replay.style.display = cont.style.display = 'none';
     poster.style.display = 'none';
     video.style.display = '';
+    toFull();
     video.currentTime = 0;
     const p = video.play();
     if (p) p.catch(() => {});
   };
   video.addEventListener('ended', ended);
   const failed = () => {
+    toStage();
     missing = true;
     playing = false;
     box.innerHTML = '';
@@ -1373,6 +1414,18 @@ async function endScreen(sheetsLine, sessionRows, filename) {
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
+// The participant number stays in the top right corner on every screen. It
+// sits outside the stage, so it is also shown over a full-screen video.
+function showParticipantId(id) {
+  let e = document.getElementById('participant-id');
+  if (!e) {
+    e = document.createElement('div');
+    e.id = 'participant-id';
+    document.body.appendChild(e);
+  }
+  e.textContent = id;
+}
+
 async function main() {
   Data.initClaude();
   await Promise.race([Data.ready, sleep(2000)]);  // claude.ai database, if any
@@ -1397,6 +1450,7 @@ async function main() {
           membership_assigned: setByHand ? 'by hand' : 'balanced',
           trial_order: design.trial_order, cb_list: cbList, pair_order: design.pair_order,
           colour_set: design.colour_set, swap_sides: design.swap_sides};
+  showParticipantId(info.participant);
   const group = design.membership === 'group';
   const filename = `${info.participant}_${info.date}.csv`;
 
