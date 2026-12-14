@@ -834,19 +834,22 @@ class ThoughtBubble {
 }
 
 // Belief scale (as rating_scale in the Study 1 PsychoPy version)
-// The scale is coloured in clear steps (no smooth gradient), so children can
-// see where "kind of" ends and "really" begins: from the middle to CFG.REALLY
-// a light tint of the animal's colour, from there to the end the full colour.
+// The scale is a gradient with a clear jump at CFG.REALLY, so children can see
+// where "kind of" ends and "really" begins: from the middle the animal's colour
+// grows from almost white to a light tint, then jumps to a strong shade that
+// grows to the full colour at the end.
 function tint(hex, share) {
   const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   return `rgb(${c.map(v => Math.round(255 - share * (255 - v))).join(', ')})`;
 }
 function scaleBackground(left, right) {
   const [l, r] = [CFG.ANIMAL_COLORS[left], CFG.ANIMAL_COLORS[right]];
-  const [lt, rt] = [tint(l, 0.35), tint(r, 0.35)];
   const s = 50 - 50 * CFG.REALLY;  // % from each end where "really" stops
-  return `linear-gradient(to right, ${l} 0%, ${l} ${s}%, ${lt} ${s}%, ${lt} 50%, ` +
-         `${rt} 50%, ${rt} ${100 - s}%, ${r} ${100 - s}%, ${r} 100%)`;
+  const side = (hex, [mid, kindEnd, reallyStart]) => [tint(hex, mid), tint(hex, kindEnd), tint(hex, reallyStart), hex];
+  const [l0, l1, l2, l3] = side(l, [0.06, 0.4, 0.72]);
+  const [r0, r1, r2, r3] = side(r, [0.06, 0.4, 0.72]);
+  return `linear-gradient(to right, ${l3} 0%, ${l2} ${s}%, ${l1} ${s}%, ${l0} 50%, ` +
+         `${r0} 50%, ${r1} ${100 - s}%, ${r2} ${100 - s}%, ${r3} 100%)`;
 }
 
 async function ratingScale(left, right, header, buttonText,
