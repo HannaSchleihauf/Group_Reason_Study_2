@@ -13,4 +13,10 @@ rsync -a --delete --exclude tools --exclude google_sheets --exclude claude_page.
 printf '/*\n  X-Robots-Tag: noindex, nofollow\n' > "$OUT/_headers"
 # GitHub Pages: serve the files as they are (no Jekyll)
 touch "$OUT/.nojekyll"
+# load the stylesheet and scripts with a version taken from their content, so a
+# browser (iPad) never keeps an old copy after an update
+for f in style.css config.js data.js app.js; do
+  v=$(shasum "$OUT/$f" | cut -c1-10)
+  sed -i "" "s#\"$f\"#\"$f?v=$v\"#" "$OUT/index.html"
+done
 echo "Website copied to $OUT"
